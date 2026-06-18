@@ -2,6 +2,5 @@
 /.claude
 /.embuild
 /target
-/Cargo.lock
 __pycache__/
 *.pyc
