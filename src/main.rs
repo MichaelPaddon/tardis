@@ -38,6 +38,11 @@ fn main() -> anyhow::Result<()> {
     let peripherals = Peripherals::take()?;
     let sysloop = EspSystemEventLoop::take()?;
 
+    // Per-device name from the Ethernet MAC, e.g. "tardis-4ef63f". Used for both
+    // the DHCP hostname and mDNS so multiple units never collide on one network.
+    let hostname = device_name();
+    log::info!("Device name: {hostname}");
+
     // Bring up Ethernet + IPv4 (DHCP) + IPv6 (link-local + SLAAC + DHCPv6 stateless).
     let eth_pins = eth::EthPins {
         mac: peripherals.mac,
@@ -52,11 +57,11 @@ fn main() -> anyhow::Result<()> {
         gpio18: peripherals.pins.gpio18,
         gpio12: peripherals.pins.gpio12,
     };
-    let eth_state = eth::bring_up(eth_pins, sysloop)?;
+    let eth_state = eth::bring_up(eth_pins, sysloop, &hostname)?;
     core::mem::forget(eth_state);
 
-    // mDNS: ntp.local
-    let mdns_handle = mdns::start()?;
+    // mDNS: <hostname>.local
+    let mdns_handle = mdns::start(&hostname)?;
     core::mem::forget(mdns_handle);
 
     // Shared clock model.
@@ -91,4 +96,15 @@ fn main() -> anyhow::Result<()> {
     loop {
         std::thread::sleep(std::time::Duration::from_secs(3600));
     }
+}
+
+/// Deterministic per-device name derived from the Ethernet MAC, e.g.
+/// `tardis-4ef63f`. Unique per board with no storage or configuration, so
+/// several units coexist on one network without DHCP/mDNS name collisions.
+#[cfg(target_os = "espidf")]
+fn device_name() -> String {
+    use esp_idf_svc::sys::{esp_mac_type_t_ESP_MAC_ETH, esp_read_mac};
+    let mut mac = [0u8; 6];
+    unsafe { esp_read_mac(mac.as_mut_ptr(), esp_mac_type_t_ESP_MAC_ETH) };
+    format!("tardis-{:02x}{:02x}{:02x}", mac[3], mac[4], mac[5])
 }

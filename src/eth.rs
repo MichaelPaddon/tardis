@@ -22,7 +22,7 @@ use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::gpio::{Gpio12, Gpio17, Gpio18, Gpio19, Gpio21, Gpio22, Gpio23, Gpio25, Gpio26, Gpio27, PinDriver};
 use esp_idf_svc::hal::mac::MAC;
 use esp_idf_svc::netif::IpEvent;
-use esp_idf_svc::sys::esp_netif_create_ip6_linklocal;
+use esp_idf_svc::sys::{esp_netif_create_ip6_linklocal, esp_netif_set_hostname};
 use esp_idf_svc::handle::RawHandle;
 use esp_idf_svc::eventloop::EspSystemSubscription;
 
@@ -48,7 +48,11 @@ pub struct EthBringup {
     _ip_sub: EspSystemSubscription<'static>,
 }
 
-pub fn bring_up(pins: EthPins, sysloop: EspSystemEventLoop) -> anyhow::Result<EthBringup> {
+pub fn bring_up(
+    pins: EthPins,
+    sysloop: EspSystemEventLoop,
+    hostname: &str,
+) -> anyhow::Result<EthBringup> {
     // PHY power on (GPIO12), held high for the device's lifetime. Give the PHY
     // a moment to come out of power-on reset before EMAC init.
     let mut phy_power = PinDriver::output(pins.gpio12)?;
@@ -74,6 +78,26 @@ pub fn bring_up(pins: EthPins, sysloop: EspSystemEventLoop) -> anyhow::Result<Et
     )?;
 
     let mut eth = EspEth::wrap(driver)?;
+
+    // Set the DHCP/netif hostname (DHCP option 12) before the interface starts,
+    // so the very first DHCP DISCOVER/REQUEST carries it. esp-idf-svc doesn't
+    // expose a public setter, so call the raw netif API on the handle.
+    {
+        let handle = eth.netif().handle();
+        match std::ffi::CString::new(hostname) {
+            Ok(c) => {
+                let r = unsafe { esp_netif_set_hostname(handle, c.as_ptr()) };
+                if r == 0 {
+                    // Keep the C buffer alive for the netif's lifetime.
+                    core::mem::forget(c);
+                    log::info!("DHCP hostname: {hostname}");
+                } else {
+                    log::warn!("esp_netif_set_hostname returned {r}");
+                }
+            }
+            Err(e) => log::warn!("invalid hostname {hostname:?}: {e}"),
+        }
+    }
 
     let got_v4 = Arc::new(AtomicBool::new(false));
     let got_v6 = Arc::new(AtomicBool::new(false));
