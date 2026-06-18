@@ -1,0 +1,53 @@
+[package]
+name = "tardis"
+version = "0.1.0"
+authors = ["Michael Paddon <michael@paddon.org>"]
+edition = "2021"
+resolver = "2"
+rust-version = "1.82"
+default-run = "tardis"
+
+[lib]
+name = "tardis"
+path = "src/lib.rs"
+
+[[bin]]
+name = "tardis"
+harness = false # do not use the built-in cargo test harness -> resolve rust-analyzer errors
+
+# Host-side loopback NTP server for end-to-end validation. Only meaningful
+# on non-espidf targets — produces an empty stub binary on the device.
+[[bin]]
+name = "tardis-loopback"
+path = "src/bin/loopback.rs"
+harness = false
+
+[profile.release]
+opt-level = "s"
+
+[profile.dev]
+debug = true    # Symbols are nice, and they don't increase the size on Flash
+opt-level = "z"
+
+[dependencies]
+log = "0.4"
+anyhow = "1"
+nmea = { version = "0.7", default-features = false, features = ["RMC", "ZDA", "GGA"] }
+chrono = { version = "0.4", default-features = false, features = ["alloc"] }
+portable-atomic = { version = "1", features = ["critical-section"] }
+
+# Hardware dependencies — only pulled in when targeting the ESP32.
+# This lets `cargo test --lib --target x86_64-unknown-linux-gnu` build cleanly.
+[target.'cfg(target_os = "espidf")'.dependencies]
+esp-idf-svc = { version = "0.52.1", features = ["critical-section", "embassy-time-driver", "embassy-sync"] }
+# Remove `generic-queue-8` if you plan to use `embassy-time` WITH `embassy-executor`
+embassy-time = { version = "0.5", features = ["generic-queue-8"] }
+
+[build-dependencies]
+# `espidf` feature must be explicitly enabled so the build script compiles
+# even when targeting non-espidf (it's normally enabled transitively by
+# `esp-idf-sys`, but that dependency is target-cfg-gated for host tests).
+embuild = { version = "0.33", features = ["espidf"] }
+
+[[package.metadata.esp-idf-sys.extra_components]]
+remote_component = { name = "espressif/mdns", version = "1.3" }

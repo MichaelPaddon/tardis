@@ -1,0 +1,27 @@
+[build]
+target = "xtensa-esp32-espidf"
+
+[target.'cfg(target_os = "espidf")']
+linker = "ldproxy"
+runner = "espflash flash --monitor"
+rustflags = [ "--cfg",  "espidf_time64"]
+
+[unstable]
+build-std = ["std", "panic_abort"]
+
+[alias]
+# Run pure-logic unit tests on the host. The `--target` override bypasses the
+# default xtensa target above so we link against system libc, not ESP-IDF.
+hosttest = "test --lib --target x86_64-unknown-linux-gnu"
+# Run the host-side loopback NTP server (Ctrl+C to stop). Probe with
+# `sntp -K /dev/null -p 12123 ::1` from another terminal.
+loopback = "run --bin tardis-loopback --target x86_64-unknown-linux-gnu --release"
+
+[env]
+MCU = "esp32"
+ESP_IDF_VERSION = "v5.5.3"
+ESP_IDF_TOOLS_INSTALL_DIR = "workspace"
+
+# Uncomment this if you have moved the target dir by setting CARGO_TARGET_DIR or similar.
+# Required for now due to embuild limitations.
+#CARGO_WORKSPACE_DIR = { value = "", relative = true }

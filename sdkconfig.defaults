@@ -1,0 +1,29 @@
+# Rust often needs a bit of an extra main task stack size compared to C (the default is 3K)
+# You might have to increase this further if you allocate large stack variables in the main task
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+
+# Increase a bit these stack sizes as they are also a bit too small by default
+CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096
+CONFIG_FREERTOS_IDLE_TASK_STACKSIZE=4096
+
+# You might have to increase this further if you spawn your own Rust threads 
+# that allocate large stack variables; or better yet - use 
+# `std::thread::Builder::new().stack_size(XXX)` for spawning
+CONFIG_PTHREAD_TASK_STACK_SIZE_DEFAULT=4096
+
+# Ethernet (LAN8710A on Olimex ESP32-POE-ISO)
+CONFIG_ETH_USE_ESP32_EMAC=y
+CONFIG_ETH_PHY_INTERFACE_RMII=y
+
+# IPv6 (dual-stack: SLAAC + DHCPv6 stateless)
+CONFIG_LWIP_IPV6=y
+CONFIG_LWIP_IPV6_AUTOCONFIG=y
+CONFIG_LWIP_IPV6_DHCP6=y
+CONFIG_LWIP_IPV6_NUM_ADDRESSES=5
+
+# mDNS (espressif/mdns managed component, added via extra_components in Cargo.toml)
+CONFIG_MDNS_MAX_INTERFACES=1
+CONFIG_MDNS_TASK_STACK_SIZE=6144
+
+# Kernel-clock slewing (adjtime support)
+CONFIG_LIBC_NEWLIB_TIME_SYSCALL=y
