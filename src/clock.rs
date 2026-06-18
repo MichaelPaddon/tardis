@@ -14,7 +14,7 @@ use esp_idf_svc::sys::{
 };
 
 pub use tardis::clock_core::{
-    ClockModel, PPS_COUNTER, PPS_ISR_FIRED, PPS_LATEST_US, REQUESTS_SERVED,
+    ClockModel, PPS_COUNTER, PPS_GLITCHES, PPS_ISR_FIRED, PPS_LATEST_US, REQUESTS_SERVED,
 };
 
 /// Has `discipline_kernel` ever stepped the kernel wallclock?

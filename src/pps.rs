@@ -12,12 +12,16 @@ use core::sync::atomic::Ordering;
 
 use esp_idf_svc::hal::gpio::{Gpio16, Input, InterruptType, PinDriver, Pull};
 use esp_idf_svc::sys::{esp_timer_get_time, gpio_intr_enable};
+use portable_atomic::AtomicI64;
+use tardis::clock_core::pps_interval_plausible;
 
 use crate::clock;
 
 const PPS_GPIO_NUM: i32 = 16;
 
 static mut PPS_PIN_DRIVER: Option<PinDriver<'static, Input>> = None;
+/// Monotonic timestamp of the last *accepted* edge, for the glitch filter.
+static LAST_ACCEPT_US: AtomicI64 = AtomicI64::new(0);
 
 /// Install the PPS ISR on GPIO16 (UEXT pin 5). The pin driver is leaked into a
 /// static so the subscription stays live for the lifetime of the firmware.
@@ -29,9 +33,17 @@ pub fn install(pin: Gpio16<'static>) -> anyhow::Result<()> {
     unsafe {
         driver.subscribe(|| {
             let ts = esp_timer_get_time();
-            clock::PPS_LATEST_US.store(ts, Ordering::Release);
-            clock::PPS_COUNTER.fetch_add(1, Ordering::Release);
-            clock::PPS_ISR_FIRED.fetch_add(1, Ordering::Relaxed);
+            // Glitch filter: drop edges arriving implausibly soon after the last
+            // accepted one (measured against the last accepted edge).
+            let last = LAST_ACCEPT_US.load(Ordering::Relaxed);
+            if last != 0 && !pps_interval_plausible(ts - last) {
+                clock::PPS_GLITCHES.fetch_add(1, Ordering::Relaxed);
+            } else {
+                LAST_ACCEPT_US.store(ts, Ordering::Relaxed);
+                clock::PPS_LATEST_US.store(ts, Ordering::Release);
+                clock::PPS_COUNTER.fetch_add(1, Ordering::Release);
+                clock::PPS_ISR_FIRED.fetch_add(1, Ordering::Relaxed);
+            }
             // Re-arm: esp-idf-hal's handler disables on entry; toggle back on
             // so the next rising edge fires without a non-ISR round-trip.
             // gpio_intr_enable is IRAM-safe per ESP-IDF docs.

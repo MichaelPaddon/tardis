@@ -26,6 +26,19 @@ pub const NTP_UNIX_EPOCH_OFFSET: u64 = 2_208_988_800;
 /// clear of the 1 s ambiguity boundary.
 const MAX_PAIR_GAP_US: i64 = 900_000;
 
+/// Minimum plausible interval between consecutive PPS edges (µs). PPS is exactly
+/// 1 Hz, so anything well under 1 s is a glitch (EMI, contact bounce, a noisy
+/// line). A *missed* edge produces a longer interval, which is fine. 900 ms
+/// leaves margin for jitter while rejecting spurious early edges.
+pub const MIN_PPS_INTERVAL_US: i64 = 900_000;
+
+/// True if `interval_us` between two PPS edges is physically plausible for a
+/// 1 Hz signal (i.e. not a glitch). Used by the edge sources to drop spurious
+/// edges before they reach the clock model.
+pub fn pps_interval_plausible(interval_us: i64) -> bool {
+    interval_us >= MIN_PPS_INTERVAL_US
+}
+
 /// How long we keep serving stratum 1 after the last PPS pairing, coasting on
 /// the free-running `esp_timer` oscillator. A brief GPS outage (antenna knock,
 /// momentary loss of sky) is ridden out instead of immediately dropping the
@@ -85,6 +98,9 @@ pub static REQUESTS_SERVED: AtomicU64 = AtomicU64::new(0);
 
 /// Total PPS ISR firings — diagnostic counter, device-only.
 pub static PPS_ISR_FIRED: AtomicU32 = AtomicU32::new(0);
+
+/// PPS edges rejected as glitches (interval < [`MIN_PPS_INTERVAL_US`]).
+pub static PPS_GLITCHES: AtomicU32 = AtomicU32::new(0);
 
 #[derive(Debug, Clone)]
 pub struct ClockModel {
@@ -614,6 +630,15 @@ mod tests {
         assert!(m.pair_with_pps(1_700_000_001, 2_102_000, 2, 2_002_000));
         assert_eq!(m.freq_samples, 0, "implausible sample must not count");
         assert_eq!(m.frequency_ppm(), 0, "estimate stays nominal");
+    }
+
+    #[test]
+    fn pps_interval_plausibility() {
+        assert!(!pps_interval_plausible(500_000), "0.5 s = glitch, reject");
+        assert!(!pps_interval_plausible(899_999), "just under the floor");
+        assert!(pps_interval_plausible(900_000), "exactly the floor accepts");
+        assert!(pps_interval_plausible(1_000_000), "a normal 1 s edge");
+        assert!(pps_interval_plausible(2_000_000), "a missed edge (2 s) is fine");
     }
 
     #[test]

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use tardis::clock_core::ClockModel;
 
-use crate::clock::{self, PPS_COUNTER, PPS_ISR_FIRED, REQUESTS_SERVED};
+use crate::clock::{self, PPS_COUNTER, PPS_GLITCHES, PPS_ISR_FIRED, REQUESTS_SERVED};
 
 pub fn spawn(clock_state: Arc<Mutex<ClockModel>>) -> anyhow::Result<()> {
     thread::Builder::new()
@@ -36,9 +36,10 @@ fn log_once(clock_state: &Arc<Mutex<ClockModel>>) {
     let (ppm, ppm_ok) = clock::frequency_ppm(&model);
     let pps_total = PPS_COUNTER.load(Ordering::Relaxed);
     let pps_isr = PPS_ISR_FIRED.load(Ordering::Relaxed);
+    let glitches = PPS_GLITCHES.load(Ordering::Relaxed);
     let req = REQUESTS_SERVED.load(Ordering::Relaxed);
     log::info!(
-        "status: sync={} fix={} sats={} pps_age={} disp={} ms freq={}{} ppm pps_total={} pps_isr={} ntp_req={}",
+        "status: sync={} fix={} sats={} pps_age={} disp={} ms freq={}{} ppm pps_total={} pps_isr={} glitches={} ntp_req={}",
         synced,
         model.fix_valid,
         model.satellites,
@@ -48,6 +49,7 @@ fn log_once(clock_state: &Arc<Mutex<ClockModel>>) {
         if ppm_ok { "" } else { "?" },
         pps_total,
         pps_isr,
+        glitches,
         req
     );
 }

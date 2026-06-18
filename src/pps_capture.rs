@@ -29,7 +29,9 @@ use std::time::Duration;
 use portable_atomic::{AtomicI64, AtomicU64};
 
 use esp_idf_svc::sys::*;
-use tardis::clock_core::{PPS_COUNTER, PPS_ISR_FIRED, PPS_LATEST_US};
+use tardis::clock_core::{
+    pps_interval_plausible, PPS_COUNTER, PPS_GLITCHES, PPS_ISR_FIRED, PPS_LATEST_US,
+};
 
 /// PPS input pin (UEXT pin 5).
 const PPS_GPIO: i32 = 16;
@@ -65,11 +67,24 @@ unsafe extern "C" fn on_cap(
     let raw = (*edata).cap_value;
     let now = esp_timer_get_time();
 
-    let n = CAP_COUNT.fetch_add(1, Ordering::Relaxed);
-    let prev = LAST_RAW.swap(raw, Ordering::Relaxed);
+    // The callback is non-reentrant, so plain load/store is safe and lets us
+    // leave all state untouched when we reject a glitch.
+    let count = CAP_COUNT.load(Ordering::Relaxed);
+    let prev = LAST_RAW.load(Ordering::Relaxed);
 
-    // 64-bit monotonic tick count (u32 capture value wraps).
-    let total = if n == 0 {
+    // Glitch filter: drop edges that arrive implausibly soon after the last
+    // accepted one (EMI / contact bounce). Measured against the last *accepted*
+    // edge, so a glitch doesn't shift the reference for the next real edge.
+    if count > 0 {
+        let interval_us = raw.wrapping_sub(prev) as i64 * 1_000_000 / res;
+        if !pps_interval_plausible(interval_us) {
+            PPS_GLITCHES.fetch_add(1, Ordering::Relaxed);
+            return false;
+        }
+    }
+
+    // Accept this edge. 64-bit monotonic tick count (u32 capture value wraps).
+    let total = if count == 0 {
         0
     } else {
         TOTAL_TICKS
@@ -77,13 +92,15 @@ unsafe extern "C" fn on_cap(
             .wrapping_add(raw.wrapping_sub(prev) as u64)
     };
     TOTAL_TICKS.store(total, Ordering::Relaxed);
+    LAST_RAW.store(raw, Ordering::Relaxed);
+    CAP_COUNT.store(count + 1, Ordering::Relaxed);
 
     // Edge time in cap-derived µs (i128 to avoid overflow on long uptimes).
     let cap_us = (total as i128 * 1_000_000 / res as i128) as i64;
 
     // Leaky-minimum offset onto the esp_timer timeline.
     let off_sample = now - cap_us;
-    let offset = if n == 0 {
+    let offset = if count == 0 {
         off_sample
     } else {
         let leaked = CAP_ESP_OFFSET.load(Ordering::Relaxed) + OFFSET_LEAK_US;
