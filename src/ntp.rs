@@ -2,10 +2,12 @@
 
 #![cfg(target_os = "espidf")]
 
+use std::io::ErrorKind;
 use std::net::UdpSocket;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
 
 use esp_idf_svc::hal::cpu::Core;
 use esp_idf_svc::hal::task::thread::ThreadSpawnConfiguration;
@@ -14,6 +16,7 @@ use tardis::clock_core::ClockModel;
 use tardis::ntp_wire::{build_ntp_reply, NtpReplyInputs, NTP_PACKET_LEN};
 
 use crate::clock::REQUESTS_SERVED;
+use crate::supervise::NTP_BEAT;
 
 // Generously sized so we don't silently truncate larger datagrams
 // (e.g. NTPv4 + symmetric-key MAC, ~68 bytes).
@@ -21,6 +24,9 @@ const RECV_BUF_LEN: usize = 512;
 
 pub fn spawn(clock: Arc<Mutex<ClockModel>>) -> anyhow::Result<()> {
     let socket = UdpSocket::bind("[::]:123")?;
+    // Wake the serve loop periodically even with no traffic, so it can advance
+    // its supervisor heartbeat during idle.
+    socket.set_read_timeout(Some(Duration::from_secs(2)))?;
     log::info!("NTP server listening on [::]:123 (dual-stack)");
 
     // Pin the serve loop to APP_CPU (Core 1). The Ethernet driver, lwIP/tcpip
@@ -49,8 +55,15 @@ pub fn spawn(clock: Arc<Mutex<ClockModel>>) -> anyhow::Result<()> {
 fn serve_loop(socket: UdpSocket, clock: Arc<Mutex<ClockModel>>) {
     let mut buf = [0u8; RECV_BUF_LEN];
     loop {
+        // Heartbeat for the supervisor — bumped every iteration, including the
+        // idle read-timeout wakeups below.
+        NTP_BEAT.fetch_add(1, Ordering::Relaxed);
         let (n, peer) = match socket.recv_from(&mut buf) {
             Ok(v) => v,
+            // Idle read-timeout: no traffic, just loop (and heartbeat).
+            Err(e) if e.kind() == ErrorKind::WouldBlock || e.kind() == ErrorKind::TimedOut => {
+                continue;
+            }
             Err(e) => {
                 log::warn!("recv_from error: {:?}", e);
                 continue;

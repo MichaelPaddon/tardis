@@ -2,6 +2,7 @@
 
 #![cfg(target_os = "espidf")]
 
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -13,6 +14,7 @@ use tardis::clock_core::ClockModel;
 use tardis::nmea_parse::{nmea_command, parse_sentence, NmeaTime};
 
 use crate::clock;
+use crate::supervise::NMEA_BEAT;
 
 const RX_BUF_LEN: usize = 256;
 const LINE_BUF_LEN: usize = 128;
@@ -75,6 +77,9 @@ fn reader_loop(uart: UartDriver<'static>, clock_state: Arc<Mutex<ClockModel>>) {
     let mut line_len = 0usize;
 
     loop {
+        // Heartbeat for the supervisor — the 100-tick read timeout means this
+        // advances roughly every 100 ms even when the GPS sends nothing.
+        NMEA_BEAT.fetch_add(1, Ordering::Relaxed);
         let n = match uart.read(&mut rx_buf, 100) {
             Ok(n) => n,
             Err(e) => {

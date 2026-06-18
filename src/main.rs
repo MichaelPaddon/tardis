@@ -14,6 +14,8 @@ mod pps;
 mod pps_capture;
 #[cfg(target_os = "espidf")]
 mod status;
+#[cfg(target_os = "espidf")]
+mod supervise;
 
 #[cfg(not(target_os = "espidf"))]
 fn main() {
@@ -91,6 +93,9 @@ fn main() -> anyhow::Result<()> {
 
     // Periodic status log.
     status::spawn(clock.clone())?;
+
+    // Liveness supervisor + Task Watchdog (reboots on a thread hang).
+    supervise::spawn()?;
 
     log::info!("Tardis: all subsystems up; main thread idle.");
     loop {
