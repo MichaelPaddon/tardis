@@ -21,8 +21,11 @@ use esp_idf_svc::eth::{EspEth, EthDriver, RmiiClockConfig, RmiiEth, RmiiEthChips
 use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::gpio::{Gpio12, Gpio17, Gpio18, Gpio19, Gpio21, Gpio22, Gpio23, Gpio25, Gpio26, Gpio27, PinDriver};
 use esp_idf_svc::hal::mac::MAC;
-use esp_idf_svc::netif::IpEvent;
-use esp_idf_svc::sys::{esp_netif_create_ip6_linklocal, esp_netif_set_hostname};
+use esp_idf_svc::netif::{EspNetif, IpEvent, NetifConfiguration};
+use esp_idf_svc::sys::{
+    esp_netif_create_ip6_linklocal, esp_netif_flags_ESP_NETIF_FLAG_IPV6_AUTOCONFIG_ENABLED,
+    esp_netif_set_hostname,
+};
 use esp_idf_svc::handle::RawHandle;
 use esp_idf_svc::eventloop::EspSystemSubscription;
 
@@ -77,7 +80,16 @@ pub fn bring_up(
         sysloop.clone(),
     )?;
 
-    let mut eth = EspEth::wrap(driver)?;
+    // Enable IPv6 SLAAC on the Ethernet netif. esp-idf-svc's default eth netif
+    // (NetifConfiguration::eth_default_client) does NOT set
+    // ESP_NETIF_FLAG_IPV6_AUTOCONFIG_ENABLED, so esp_netif forces
+    // ip6_autoconfig_enabled=0 at start and lwIP ignores every Router
+    // Advertisement — only the link-local is ever obtained. Setting the flag
+    // makes SLAAC run at link-up so a global/ULA address is autoconfigured.
+    let mut netif_cfg = NetifConfiguration::eth_default_client();
+    netif_cfg.flags |= esp_netif_flags_ESP_NETIF_FLAG_IPV6_AUTOCONFIG_ENABLED as u32;
+    let netif = EspNetif::new_with_conf(&netif_cfg)?;
+    let mut eth = EspEth::wrap_all(driver, netif)?;
 
     // Set the DHCP/netif hostname (DHCP option 12) before the interface starts,
     // so the very first DHCP DISCOVER/REQUEST carries it. esp-idf-svc doesn't
