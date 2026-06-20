@@ -192,6 +192,14 @@ impl ClockModel {
             let edges = (pps_counter.wrapping_sub(self.pps_counter_paired)) as i64;
             let seconds = unix_seconds - self.pps_unix_seconds;
             if edges > seconds {
+                // More PPS edges than UTC seconds since the last anchor: a
+                // spurious edge slipped through, or UTC stalled/jumped. Don't
+                // commit (it would mispair by a second), but RE-BASELINE the
+                // counter/UTC reference so a clean later second can re-anchor.
+                // Without this the frozen reference keeps edges>seconds forever,
+                // wedging the server at stratum 16 until reboot.
+                self.pps_counter_paired = pps_counter;
+                self.pps_unix_seconds = unix_seconds;
                 return false;
             }
         }
@@ -493,15 +501,32 @@ mod tests {
     }
 
     #[test]
-    fn pair_with_pps_rejects_edge_overrun() {
+    fn pair_with_pps_rejects_edge_overrun_then_recovers() {
         let mut m = anchored(); // unix 1_700_000_000, counter 1, mono 1_000_000
-        // Next sentence is +1s but the counter jumped +2 edges (sentence slipped
-        // past an edge, or a glitch edge fired) → must reject to avoid a 1s
-        // mispair. Gap is small so only the edge-overrun guard can reject it.
-        assert!(!m.pair_with_pps(1_700_000_001, 2_050_000, 3, 2_000_000));
-        // Anchor unchanged.
-        assert_eq!(m.pps_unix_seconds, 1_700_000_000);
-        assert_eq!(m.pps_counter_paired, 1);
+        assert!(m.pair_with_pps(1_700_000_001, 2_050_000, 2, 2_000_000)); // clean second
+        // Spurious edge: +1 UTC second but the counter jumped +2. Reject (would
+        // mispair by 1s) — but the reference re-baselines and the time anchor
+        // stays put, so we are NOT wedged forever.
+        assert!(!m.pair_with_pps(1_700_000_002, 3_050_000, 4, 3_000_000));
+        assert_eq!(m.pps_counter_paired, 4, "counter reference re-baselined");
+        assert_eq!(m.pps_unix_seconds, 1_700_000_002, "utc reference re-baselined");
+        assert_eq!(m.pps_monotonic_us, 2_000_000, "rejected pairing must not move the time anchor");
+        // Regression: the next clean second must re-anchor (previously stuck at
+        // stratum 16 forever).
+        assert!(m.pair_with_pps(1_700_000_003, 4_050_000, 5, 4_000_000));
+        assert_eq!(m.pps_counter_paired, 5);
+        assert_eq!(m.pps_monotonic_us, 4_000_000);
+    }
+
+    #[test]
+    fn pair_with_pps_recovers_after_repeated_utc_second() {
+        let mut m = anchored();
+        assert!(m.pair_with_pps(1_700_000_001, 2_050_000, 2, 2_000_000));
+        // RMC repeats the same UTC second while a PPS edge fired (seconds delta 0).
+        assert!(!m.pair_with_pps(1_700_000_001, 3_050_000, 3, 3_000_000));
+        // Must recover on the next clean second, not lock out.
+        assert!(m.pair_with_pps(1_700_000_002, 4_050_000, 4, 4_000_000));
+        assert_eq!(m.pps_counter_paired, 4);
     }
 
     #[test]
