@@ -36,6 +36,7 @@ fn main() -> anyhow::Result<()> {
     esp_idf_svc::log::EspLogger::initialize_default();
 
     log::info!("Tardis: Stratum-1 NTP/SNTP server starting");
+    log::info!("Reset reason: {}", reset_reason_str());
 
     let peripherals = Peripherals::take()?;
     let sysloop = EspSystemEventLoop::take()?;
@@ -106,6 +107,26 @@ fn main() -> anyhow::Result<()> {
 /// Deterministic per-device name derived from the Ethernet MAC, e.g.
 /// `tardis-4ef63f`. Unique per board with no storage or configuration, so
 /// several units coexist on one network without DHCP/mDNS name collisions.
+/// Human-readable reason for the most recent reset. Useful for diagnosing
+/// reboots — notably the supervisor/Task-Watchdog ones (panic / task watchdog).
+#[cfg(target_os = "espidf")]
+fn reset_reason_str() -> &'static str {
+    use esp_idf_svc::sys::*;
+    #[allow(non_upper_case_globals)]
+    match unsafe { esp_reset_reason() } {
+        esp_reset_reason_t_ESP_RST_POWERON => "power-on",
+        esp_reset_reason_t_ESP_RST_SW => "software",
+        esp_reset_reason_t_ESP_RST_PANIC => "panic",
+        esp_reset_reason_t_ESP_RST_INT_WDT => "interrupt watchdog",
+        esp_reset_reason_t_ESP_RST_TASK_WDT => "task watchdog",
+        esp_reset_reason_t_ESP_RST_WDT => "other watchdog",
+        esp_reset_reason_t_ESP_RST_BROWNOUT => "brownout",
+        esp_reset_reason_t_ESP_RST_EXT => "external",
+        esp_reset_reason_t_ESP_RST_DEEPSLEEP => "deep-sleep wake",
+        _ => "unknown",
+    }
+}
+
 #[cfg(target_os = "espidf")]
 fn device_name() -> String {
     use esp_idf_svc::sys::{esp_mac_type_t_ESP_MAC_ETH, esp_read_mac};
