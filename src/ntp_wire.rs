@@ -69,6 +69,26 @@ pub fn build_ntp_reply(inputs: &NtpReplyInputs) -> [u8; NTP_PACKET_LEN] {
     reply
 }
 
+/// Assemble a Kiss-o'-Death (KoD) reply (RFC 5905 §7.4): a Mode-4 server packet
+/// with **stratum 0** and a 4-character ASCII kiss code in the Reference ID
+/// field. We send `RATE` to tell an over-eager client to back off its polling.
+/// Only the client's Transmit Timestamp is echoed (as Originate); the other
+/// timestamps are left zero, which is normal for a KoD.
+pub fn build_kod_reply(originate_ts: [u8; 8], code: [u8; 4]) -> [u8; NTP_PACKET_LEN] {
+    let mut reply = [0u8; NTP_PACKET_LEN];
+    // LI=0, VN=4, Mode=4 (server).
+    reply[0] = (4 << 3) | 4;
+    // Stratum 0 = "kiss-o'-death"; the client reads bytes 12-15 as the kiss code.
+    reply[1] = 0;
+    reply[3] = (-20i8) as u8; // precision, harmless
+    reply[12..16].copy_from_slice(&code);
+    reply[24..32].copy_from_slice(&originate_ts);
+    reply
+}
+
+/// The `RATE` kiss code: "rate exceeded, reduce polling interval".
+pub const KISS_RATE: [u8; 4] = *b"RATE";
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -168,5 +188,17 @@ mod tests {
     fn reply_is_48_bytes() {
         let r = build_ntp_reply(&synced_inputs());
         assert_eq!(r.len(), 48);
+    }
+
+    #[test]
+    fn kod_reply_is_stratum0_with_kiss_code() {
+        let originate = [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88];
+        let r = build_kod_reply(originate, KISS_RATE);
+        assert_eq!(r.len(), 48);
+        assert_eq!(r[0] & 0b0000_0111, 4, "Mode=4 (server)");
+        assert_eq!((r[0] >> 3) & 0b0000_0111, 4, "VN=4");
+        assert_eq!(r[1], 0, "Stratum=0 signals KoD");
+        assert_eq!(&r[12..16], b"RATE", "kiss code in RefID");
+        assert_eq!(&r[24..32], &originate, "client Transmit echoed as Originate");
     }
 }
