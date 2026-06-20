@@ -123,6 +123,8 @@ fn process_sentence(sentence: &str, recv_us: i64, clock_state: &Arc<Mutex<ClockM
     match update.time {
         NmeaTime::Valid(unix_seconds) => {
             model.fix_valid = true;
+            // Liveness for the supervisor: the GPS is delivering valid UTC.
+            clock::VALID_RMC.fetch_add(1, Ordering::Relaxed);
             if clock::pair(&mut model, unix_seconds, recv_us) {
                 clock::discipline_kernel(&mut model);
             }

@@ -95,8 +95,9 @@ fn main() -> anyhow::Result<()> {
     // Periodic status log.
     status::spawn(clock.clone())?;
 
-    // Liveness supervisor + Task Watchdog (reboots on a thread hang).
-    supervise::spawn()?;
+    // Liveness supervisor + Task Watchdog (reboots on a thread hang, or if the
+    // GPS keeps a fix yet we stay unsynchronized — a wedged pairing path).
+    supervise::spawn(clock.clone())?;
 
     log::info!("Tardis: all subsystems up; main thread idle.");
     loop {

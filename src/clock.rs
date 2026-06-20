@@ -16,11 +16,19 @@ use esp_idf_svc::sys::{
 
 pub use tardis::clock_core::{
     ClockModel, KOD_SENT, PPS_COUNTER, PPS_GLITCHES, PPS_ISR_FIRED, PPS_LATEST_US, REQUESTS_SERVED,
+    VALID_RMC,
 };
 
-/// Has `discipline_kernel` ever stepped the kernel wallclock?
-/// After the first step we only slew forward (never backwards).
+/// Has `discipline_kernel` ever stepped the kernel wallclock? After the first
+/// step we never *step* again — only slew (gradually, via `adjtime`) in either
+/// direction, so the kernel clock can correct a kernel-ahead error too.
 static KERNEL_STEPPED: AtomicBool = AtomicBool::new(false);
+
+/// Cap on a single slew adjustment (µs). `adjtime` applies the offset gradually,
+/// so a bound just limits how far one disciplining cycle can pull the kernel
+/// clock if the model ever reports a bad time; legitimate post-step deltas are
+/// sub-millisecond and never reach this.
+const MAX_SLEW_US: i64 = 500_000;
 
 /// Lock the shared clock model, recovering the guard if the mutex was poisoned
 /// (a panic in one thread must not wedge the time service).
@@ -68,9 +76,10 @@ pub fn frequency_ppm(model: &ClockModel) -> (i64, bool) {
     (model.frequency_ppm(), model.freq_converged())
 }
 
-/// Discipline the kernel wallclock toward the model. Monotonic: one initial
-/// step on the first call if the kernel is more than a second out, thereafter
-/// forward-only slew via `adjtime`.
+/// Discipline the kernel wallclock toward the model: one initial step on the
+/// first call if the kernel is more than a second out, thereafter a bounded
+/// `adjtime` slew (forward *or* backward — `adjtime` never jumps, so backward
+/// correction stays monotonic by slowing the clock rather than stepping it).
 pub fn discipline_kernel(model: &mut ClockModel) {
     let now_us = unsafe { esp_timer_get_time() };
     let Some((model_secs, model_frac_us)) = model.now_unix_at(now_us) else {
@@ -105,11 +114,15 @@ pub fn discipline_kernel(model: &mut ClockModel) {
         return;
     }
 
-    // After the initial step, never go backwards.
-    if delta_us > 0 {
+    // After the initial step, slew toward the model in either direction.
+    // adjtime applies the offset gradually (it never steps), so a backward
+    // correction just slows the clock — monotonic. Bound the per-cycle pull so a
+    // single bad model reading can't yank the kernel clock far.
+    if delta_us != 0 {
+        let bounded = delta_us.clamp(-MAX_SLEW_US, MAX_SLEW_US);
         let tv = timeval {
-            tv_sec: (delta_us / 1_000_000) as _,
-            tv_usec: (delta_us % 1_000_000) as _,
+            tv_sec: (bounded / 1_000_000) as _,
+            tv_usec: (bounded % 1_000_000) as _,
         };
         unsafe {
             adjtime(&tv, core::ptr::null_mut::<timeval>());

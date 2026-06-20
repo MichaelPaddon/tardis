@@ -13,10 +13,14 @@
 //! holdover handles those gracefully, and rebooting would discard the lock.
 
 use core::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
 use esp_idf_svc::sys::{esp_restart, esp_task_wdt_add, esp_task_wdt_reset};
+use tardis::clock_core::{ClockModel, VALID_RMC};
+
+use crate::clock;
 
 /// Heartbeats, bumped once per iteration by the monitored loops.
 pub static NTP_BEAT: AtomicU32 = AtomicU32::new(0);
@@ -29,15 +33,25 @@ const CHECK_INTERVAL: Duration = Duration::from_secs(2);
 /// (~30 s). Generous, so transient scheduling never triggers a false reboot.
 const STALL_CHECKS: u32 = 15;
 
-pub fn spawn() -> anyhow::Result<()> {
+/// Reboot if the GPS keeps delivering valid fixes (VALID_RMC advancing) yet we
+/// stay unsynchronized for this long (~10 min — far beyond the 60 s holdover, so
+/// a brief glitch never trips it). This is the catch-all for *stuck-despite-fix*
+/// faults that no heartbeat sees: a wedged capture ISR (PPS frozen), a UART that
+/// streams parseable RMC but never pairs, a persistent pairing-window miss, or
+/// any future pairing bug. A reboot recovers all of them. Crucially, if the GPS
+/// goes quiet (genuine signal loss) VALID_RMC freezes, so this never fires — that
+/// case is graceful holdover, not a reboot.
+const SYNC_LOST_REBOOT: Duration = Duration::from_secs(600);
+
+pub fn spawn(clock: Arc<Mutex<ClockModel>>) -> anyhow::Result<()> {
     thread::Builder::new()
         .name("supervise".into())
         .stack_size(4096)
-        .spawn(supervisor_loop)?;
+        .spawn(move || supervisor_loop(clock))?;
     Ok(())
 }
 
-fn supervisor_loop() {
+fn supervisor_loop(clock: Arc<Mutex<ClockModel>>) {
     // Subscribe the current task to the watchdog (NULL = current task). The TWDT
     // is auto-initialised by default; if subscription fails we still run the
     // heartbeat checks, just without the self-protection backstop.
@@ -56,6 +70,10 @@ fn supervisor_loop() {
         last[i] = beat.load(Ordering::Relaxed);
     }
 
+    // State for the stuck-despite-fix watchdog.
+    let mut last_valid_rmc = VALID_RMC.load(Ordering::Relaxed);
+    let mut unsynced_with_fix = Duration::ZERO;
+
     loop {
         thread::sleep(CHECK_INTERVAL);
         unsafe { esp_task_wdt_reset() };
@@ -72,6 +90,31 @@ fn supervisor_loop() {
                 stalled[i] = 0;
                 last[i] = now;
             }
+        }
+
+        // Stuck-despite-fix: the GPS is giving us valid time (VALID_RMC advanced)
+        // but we are still not synchronized. Accumulate; if it persists past the
+        // budget, the pairing path is wedged — reboot to recover. A frozen
+        // VALID_RMC (no valid fix) resets the timer, so genuine signal loss falls
+        // through to holdover instead.
+        let valid_rmc = VALID_RMC.load(Ordering::Relaxed);
+        let rmc_flowing = valid_rmc != last_valid_rmc;
+        last_valid_rmc = valid_rmc;
+        let synced = {
+            let model = clock::lock(&clock);
+            clock::is_synchronized(&model)
+        };
+        if rmc_flowing && !synced {
+            unsynced_with_fix += CHECK_INTERVAL;
+            if unsynced_with_fix >= SYNC_LOST_REBOOT {
+                log::error!(
+                    "supervisor: GPS fix present but unsynchronized for {}s — rebooting",
+                    unsynced_with_fix.as_secs()
+                );
+                unsafe { esp_restart() };
+            }
+        } else {
+            unsynced_with_fix = Duration::ZERO;
         }
     }
 }

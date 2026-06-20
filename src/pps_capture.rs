@@ -13,11 +13,15 @@
 //! The capture timer counts APB ticks; the NTP serve path reads `esp_timer` µs
 //! for T2/T4. Both derive from the same crystal, so the relationship is a
 //! near-constant offset. We recover the edge time on the `esp_timer` timeline as
-//! `cap_us + offset`, where `offset` is tracked by a **leaky minimum** of
-//! `(esp_read_in_callback − cap_us)`: callback latency only ever *adds* to that
-//! difference, so the minimum rejects it. The small leak lets the offset follow
-//! slow inter-clock drift. Residual: a stable bias of ~the minimum MCPWM-ISR
-//! latency (~1–2 µs) — constant, and far below the GPIO path's per-edge jitter.
+//! `cap_us + offset`, where `offset` is the **minimum of `(esp_read_in_callback
+//! − cap_us)` over a sliding window** of recent edges: callback latency only
+//! ever *adds* to that difference, so the per-window minimum rejects it, while
+//! recomputing the minimum each window lets the offset track inter-clock drift
+//! in **either** direction (an earlier leaky-min could only chase upward drift
+//! at a fixed cap, and would lag — and eventually break pairing — if the clocks
+//! ever drifted apart faster than the leak). Residual: a stable bias of ~the
+//! minimum MCPWM-ISR latency (~1–2 µs) — far below the GPIO path's per-edge
+//! jitter — with µs-scale steps at most once per window.
 //!
 //! `esp-idf-hal` does not wrap MCPWM capture, so this calls the raw IDF driver
 //! via `esp-idf-sys`.
@@ -36,10 +40,12 @@ use crate::clock;
 /// PPS input pin (UEXT pin 5).
 const PPS_GPIO: i32 = 16;
 
-/// Max per-edge upward tracking of the cap→esp offset (µs). Lets the offset
-/// follow slow inter-clock drift while still snapping down to low-latency
-/// callback samples.
-const OFFSET_LEAK_US: i64 = 2;
+/// Window length (edges ≈ seconds) over which the cap→esp offset is the minimum
+/// latency sample. Each window the offset is recomputed from scratch, so it
+/// tracks inter-clock drift in both directions; ~64 s is long enough to almost
+/// always capture a near-zero-latency edge yet short enough that the offset
+/// stays current.
+const OFFSET_WINDOW: u32 = 64;
 
 /// Capture-timer resolution (ticks/sec), filled in at install.
 static RES_HZ: AtomicU32 = AtomicU32::new(0);
@@ -49,8 +55,13 @@ static CAP_COUNT: AtomicU32 = AtomicU32::new(0);
 static LAST_RAW: AtomicU32 = AtomicU32::new(0);
 /// Monotonic 64-bit accumulation of capture ticks (u32 wraps every ~53.7 s).
 static TOTAL_TICKS: AtomicU64 = AtomicU64::new(0);
-/// Tracked offset (µs) mapping cap-time onto the `esp_timer` timeline.
+/// Committed offset (µs) mapping cap-time onto the `esp_timer` timeline — the
+/// minimum latency sample from the *previous* full window, used for publishing.
 static CAP_ESP_OFFSET: AtomicI64 = AtomicI64::new(0);
+/// Running minimum latency sample within the window currently being filled.
+static CAP_OFF_WIN_MIN: AtomicI64 = AtomicI64::new(0);
+/// Edges accumulated into the current offset window.
+static CAP_OFF_WIN_CNT: AtomicU32 = AtomicU32::new(0);
 
 /// Capture event callback — runs in MCPWM ISR context. Converts the
 /// hardware-latched edge to an `esp_timer`-aligned µs timestamp and publishes
@@ -98,19 +109,28 @@ unsafe extern "C" fn on_cap(
     // Edge time in cap-derived µs (i128 to avoid overflow on long uptimes).
     let cap_us = (total as i128 * 1_000_000 / res as i128) as i64;
 
-    // Leaky-minimum offset onto the esp_timer timeline.
+    // Windowed-minimum offset onto the esp_timer timeline. Track the minimum
+    // latency sample over OFFSET_WINDOW edges; at the end of each window commit
+    // it as the published offset and start a fresh window from this sample. The
+    // first edge seeds both the committed offset and the new window.
     let off_sample = now - cap_us;
-    let offset = if count == 0 {
-        off_sample
+    if count == 0 {
+        CAP_ESP_OFFSET.store(off_sample, Ordering::Relaxed);
+        CAP_OFF_WIN_MIN.store(off_sample, Ordering::Relaxed);
+        CAP_OFF_WIN_CNT.store(0, Ordering::Relaxed);
     } else {
-        let leaked = CAP_ESP_OFFSET.load(Ordering::Relaxed) + OFFSET_LEAK_US;
-        if off_sample < leaked {
-            off_sample
+        let win_min = CAP_OFF_WIN_MIN.load(Ordering::Relaxed).min(off_sample);
+        let win_cnt = CAP_OFF_WIN_CNT.load(Ordering::Relaxed) + 1;
+        if win_cnt >= OFFSET_WINDOW {
+            CAP_ESP_OFFSET.store(win_min, Ordering::Relaxed); // commit window min
+            CAP_OFF_WIN_MIN.store(off_sample, Ordering::Relaxed); // start next window
+            CAP_OFF_WIN_CNT.store(0, Ordering::Relaxed);
         } else {
-            leaked
+            CAP_OFF_WIN_MIN.store(win_min, Ordering::Relaxed);
+            CAP_OFF_WIN_CNT.store(win_cnt, Ordering::Relaxed);
         }
-    };
-    CAP_ESP_OFFSET.store(offset, Ordering::Relaxed);
+    }
+    let offset = CAP_ESP_OFFSET.load(Ordering::Relaxed);
 
     // Publish the jitter-free anchor for the clock model.
     clock::publish_pps_edge(cap_us + offset);

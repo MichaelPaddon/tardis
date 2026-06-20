@@ -105,6 +105,13 @@ pub static PPS_ISR_FIRED: AtomicU32 = AtomicU32::new(0);
 /// PPS edges rejected as glitches (interval < [`MIN_PPS_INTERVAL_US`]).
 pub static PPS_GLITCHES: AtomicU32 = AtomicU32::new(0);
 
+/// Valid (fix-bearing) RMC/ZDA sentences seen since boot — bumped by the NMEA
+/// reader on every valid UTC time. The supervisor uses this as a "GPS is
+/// healthy" liveness signal: if it keeps advancing yet we stay unsynchronized,
+/// the pairing path is wedged and a reboot is warranted (whereas a *frozen*
+/// counter means genuine signal loss, which holdover handles — no reboot).
+pub static VALID_RMC: AtomicU32 = AtomicU32::new(0);
+
 #[derive(Debug, Clone)]
 pub struct ClockModel {
     pub(crate) pps_monotonic_us: i64,
