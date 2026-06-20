@@ -62,12 +62,12 @@ fn main() -> anyhow::Result<()> {
     let eth_state = eth::bring_up(eth_pins, sysloop, &hostname)?;
     core::mem::forget(eth_state);
 
-    // mDNS: <hostname>.local
-    let mdns_handle = mdns::start(&hostname)?;
-    core::mem::forget(mdns_handle);
-
     // Shared clock model.
     let clock = Arc::new(Mutex::new(ClockModel::new()));
+
+    // mDNS: <hostname>.local + live device health in the _ntp._udp TXT record.
+    // The updater thread owns the mDNS handle, so no forget is needed.
+    mdns::start(&hostname, clock.clone())?;
 
     // PPS on GPIO16 (UEXT pin 5). Prefer hardware MCPWM capture (jitter-free
     // edge timestamps); fall back to the software GPIO ISR if capture init
