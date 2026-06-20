@@ -8,31 +8,40 @@
 #![cfg(target_os = "espidf")]
 
 use core::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard};
 
 use esp_idf_svc::sys::{
     adjtime, esp_timer_get_time, gettimeofday, settimeofday, timeval, timezone,
 };
 
 pub use tardis::clock_core::{
-    ClockModel, PPS_COUNTER, PPS_GLITCHES, PPS_ISR_FIRED, PPS_LATEST_US, REQUESTS_SERVED,
+    ClockModel, KOD_SENT, PPS_COUNTER, PPS_GLITCHES, PPS_ISR_FIRED, PPS_LATEST_US, REQUESTS_SERVED,
 };
 
 /// Has `discipline_kernel` ever stepped the kernel wallclock?
 /// After the first step we only slew forward (never backwards).
 static KERNEL_STEPPED: AtomicBool = AtomicBool::new(false);
 
+/// Lock the shared clock model, recovering the guard if the mutex was poisoned
+/// (a panic in one thread must not wedge the time service).
+pub fn lock(clock: &Mutex<ClockModel>) -> MutexGuard<'_, ClockModel> {
+    clock.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Publish an accepted PPS edge (`esp_timer` µs) to the clock model's atomics.
+/// Shared by both edge sources — the hardware capture (`pps_capture`) and the
+/// software GPIO ISR fallback (`pps`).
+pub fn publish_pps_edge(esp_us: i64) {
+    PPS_LATEST_US.store(esp_us, Ordering::Release);
+    PPS_COUNTER.fetch_add(1, Ordering::Release);
+    PPS_ISR_FIRED.fetch_add(1, Ordering::Relaxed);
+}
+
 /// Read live PPS atomics and try to pair the supplied NMEA timestamp.
 pub fn pair(model: &mut ClockModel, unix_seconds: i64, recv_monotonic_us: i64) -> bool {
     let pps_counter = PPS_COUNTER.load(Ordering::Acquire);
     let pps_us = PPS_LATEST_US.load(Ordering::Acquire);
     model.pair_with_pps(unix_seconds, recv_monotonic_us, pps_counter, pps_us)
-}
-
-/// Convenience wrapper: read the timer once and ask the pure model.
-#[allow(dead_code)]
-pub fn now_unix(model: &ClockModel) -> Option<(i64, u32)> {
-    let now_us = unsafe { esp_timer_get_time() };
-    model.now_unix_at(now_us)
 }
 
 /// Convenience wrapper: microseconds since the latest PPS edge.

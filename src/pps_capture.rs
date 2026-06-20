@@ -29,9 +29,9 @@ use std::time::Duration;
 use portable_atomic::{AtomicI64, AtomicU64};
 
 use esp_idf_svc::sys::*;
-use tardis::clock_core::{
-    pps_interval_plausible, PPS_COUNTER, PPS_GLITCHES, PPS_ISR_FIRED, PPS_LATEST_US,
-};
+use tardis::clock_core::{pps_interval_plausible, PPS_GLITCHES};
+
+use crate::clock;
 
 /// PPS input pin (UEXT pin 5).
 const PPS_GPIO: i32 = 16;
@@ -113,9 +113,7 @@ unsafe extern "C" fn on_cap(
     CAP_ESP_OFFSET.store(offset, Ordering::Relaxed);
 
     // Publish the jitter-free anchor for the clock model.
-    PPS_LATEST_US.store(cap_us + offset, Ordering::Release);
-    PPS_COUNTER.fetch_add(1, Ordering::Release);
-    PPS_ISR_FIRED.fetch_add(1, Ordering::Relaxed);
+    clock::publish_pps_edge(cap_us + offset);
     false
 }
 

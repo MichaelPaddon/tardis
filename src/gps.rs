@@ -114,10 +114,7 @@ fn process_sentence(sentence: &str, recv_us: i64, clock_state: &Arc<Mutex<ClockM
         return;
     }
 
-    let mut model = match clock_state.lock() {
-        Ok(g) => g,
-        Err(p) => p.into_inner(),
-    };
+    let mut model = clock::lock(clock_state);
 
     if let Some(sats) = update.satellites {
         model.satellites = sats;

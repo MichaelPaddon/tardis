@@ -128,12 +128,13 @@ mod host {
             let mut originate_ts = [0u8; 8];
             originate_ts.copy_from_slice(&buf[40..48]);
 
-            let (t2_ntp, ref_ntp, synced) = {
+            let (t2_ntp, ref_ntp, synced, root_dispersion) = {
                 let m = clock.lock().unwrap_or_else(|p| p.into_inner());
                 let synced = m.is_synchronized_at(t2_us);
                 let t2 = m.ntp_at_monotonic(t2_us).unwrap_or(0);
                 let r = m.reference_ntp().unwrap_or(0);
-                (t2, r, synced)
+                let disp = m.root_dispersion_short_at(t2_us);
+                (t2, r, synced, disp)
             };
 
             let t4_us = monotonic_us();
@@ -149,6 +150,7 @@ mod host {
                 t4_ntp,
                 ref_ntp,
                 synced,
+                root_dispersion,
             });
 
             if let Err(e) = socket.send_to(&reply, peer) {

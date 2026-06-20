@@ -96,6 +96,9 @@ pub static PPS_COUNTER: AtomicU32 = AtomicU32::new(0);
 /// NTP requests served since boot — updated by the NTP server loop.
 pub static REQUESTS_SERVED: AtomicU64 = AtomicU64::new(0);
 
+/// Kiss-o'-Death replies sent to rate-limited clients since boot.
+pub static KOD_SENT: AtomicU64 = AtomicU64::new(0);
+
 /// Total PPS ISR firings — diagnostic counter, device-only.
 pub static PPS_ISR_FIRED: AtomicU32 = AtomicU32::new(0);
 
@@ -108,7 +111,6 @@ pub struct ClockModel {
     pub(crate) pps_unix_seconds: i64,
     pub(crate) pps_counter_paired: u32,
 
-    pub(crate) last_nmea_monotonic_us: i64,
     pub fix_valid: bool,
     pub satellites: u8,
 
@@ -129,7 +131,6 @@ impl Default for ClockModel {
             pps_monotonic_us: 0,
             pps_unix_seconds: 0,
             pps_counter_paired: 0,
-            last_nmea_monotonic_us: 0,
             fix_valid: false,
             satellites: 0,
             has_pairing: false,
@@ -171,8 +172,6 @@ impl ClockModel {
         pps_counter: u32,
         pps_monotonic_us: i64,
     ) -> bool {
-        self.last_nmea_monotonic_us = recv_monotonic_us;
-
         if pps_counter == 0 {
             return false;
         }
