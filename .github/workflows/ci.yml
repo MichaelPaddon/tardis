@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    name: fmt + host tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The toolchain is pinned to the Espressif `esp` channel (rust-toolchain.toml)
+      # and uses -Z build-std, so even the host tests need this toolchain.
+      - name: Install Espressif Rust toolchain
+        uses: esp-rs/xtensa-toolchain@v1.5
+        with:
+          ldproxy: true
+          buildtargets: esp32
+
+      - name: Format check
+        run: cargo fmt --all -- --check
+
+      - name: Host unit tests
+        run: cargo hosttest
+
+      # Best-effort lint of the pure-logic library on the host target.
+      - name: Clippy (host lib)
+        run: cargo clippy --lib --target x86_64-unknown-linux-gnu -- -D warnings
+        continue-on-error: true
