@@ -19,15 +19,17 @@ use std::time::{Duration, Instant};
 
 use esp_idf_svc::eth::{EspEth, EthDriver, RmiiClockConfig, RmiiEth, RmiiEthChipset};
 use esp_idf_svc::eventloop::EspSystemEventLoop;
-use esp_idf_svc::hal::gpio::{Gpio12, Gpio17, Gpio18, Gpio19, Gpio21, Gpio22, Gpio23, Gpio25, Gpio26, Gpio27, PinDriver};
+use esp_idf_svc::eventloop::EspSystemSubscription;
+use esp_idf_svc::hal::gpio::{
+    Gpio12, Gpio17, Gpio18, Gpio19, Gpio21, Gpio22, Gpio23, Gpio25, Gpio26, Gpio27, PinDriver,
+};
 use esp_idf_svc::hal::mac::MAC;
+use esp_idf_svc::handle::RawHandle;
 use esp_idf_svc::netif::{EspNetif, IpEvent, NetifConfiguration};
 use esp_idf_svc::sys::{
     esp_netif_create_ip6_linklocal, esp_netif_flags_ESP_NETIF_FLAG_IPV6_AUTOCONFIG_ENABLED,
     esp_netif_set_hostname,
 };
-use esp_idf_svc::handle::RawHandle;
-use esp_idf_svc::eventloop::EspSystemSubscription;
 
 pub struct EthPins {
     pub mac: MAC<'static>,
@@ -166,7 +168,9 @@ pub fn bring_up(
         if let Ok(info) = eth.netif().get_ip_info() {
             log::info!(
                 "IPv4: {} netmask {:?} gw {}",
-                info.ip, info.subnet.mask, info.subnet.gateway
+                info.ip,
+                info.subnet.mask,
+                info.subnet.gateway
             );
         }
     }

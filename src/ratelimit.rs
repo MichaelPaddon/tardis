@@ -97,7 +97,10 @@ mod tests {
         assert!(!rl.allow(9, t), "bucket drained");
         assert!(rl.allow(9, t + 1_000_000), "one token after 1 s");
         assert!(!rl.allow(9, t + 1_000_000), "and immediately empty again");
-        assert!(rl.allow(9, t + 2_000_000), "another token after another second");
+        assert!(
+            rl.allow(9, t + 2_000_000),
+            "another token after another second"
+        );
     }
 
     #[test]

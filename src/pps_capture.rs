@@ -180,7 +180,9 @@ pub fn install() -> anyhow::Result<()> {
             "mcpwm_new_capture_channel",
         )?;
 
-        let cbs = mcpwm_capture_event_callbacks_t { on_cap: Some(on_cap) };
+        let cbs = mcpwm_capture_event_callbacks_t {
+            on_cap: Some(on_cap),
+        };
         check(
             mcpwm_capture_channel_register_event_callbacks(chan, &cbs, core::ptr::null_mut()),
             "register_event_callbacks",
@@ -189,7 +191,10 @@ pub fn install() -> anyhow::Result<()> {
             mcpwm_capture_channel_enable(chan),
             "mcpwm_capture_channel_enable",
         )?;
-        check(mcpwm_capture_timer_enable(cap_timer), "capture_timer_enable")?;
+        check(
+            mcpwm_capture_timer_enable(cap_timer),
+            "capture_timer_enable",
+        )?;
         check(mcpwm_capture_timer_start(cap_timer), "capture_timer_start")?;
 
         log::info!("PPS source: MCPWM hardware capture on GPIO{PPS_GPIO}, resolution {res} Hz");

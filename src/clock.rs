@@ -15,8 +15,8 @@ use esp_idf_svc::sys::{
 };
 
 pub use tardis::clock_core::{
-    ClockModel, IMPLAUSIBLE_DATE, KOD_SENT, PPS_COUNTER, PPS_GLITCHES, PPS_ISR_FIRED, PPS_LATEST_US,
-    REQUESTS_SERVED, VALID_RMC,
+    ClockModel, IMPLAUSIBLE_DATE, KOD_SENT, PPS_COUNTER, PPS_GLITCHES, PPS_ISR_FIRED,
+    PPS_LATEST_US, REQUESTS_SERVED, VALID_RMC,
 };
 
 /// Has `discipline_kernel` ever stepped the kernel wallclock? After the first
@@ -97,8 +97,7 @@ pub fn discipline_kernel(model: &mut ClockModel) {
 
     let kernel_secs = kernel_tv.tv_sec as i64;
     let kernel_us = kernel_tv.tv_usec as i64;
-    let delta_us =
-        (model_secs - kernel_secs) * 1_000_000 + (model_frac_us as i64 - kernel_us);
+    let delta_us = (model_secs - kernel_secs) * 1_000_000 + (model_frac_us as i64 - kernel_us);
 
     if !KERNEL_STEPPED.load(Ordering::Acquire) {
         if delta_us.abs() > 1_000_000 {

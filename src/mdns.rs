@@ -54,7 +54,14 @@ fn health_txt(clock: &Arc<Mutex<ClockModel>>) -> Vec<(&'static str, String)> {
         let pps_age_ms = clock::pps_age_us(&model)
             .map(|us| (us / 1000).to_string())
             .unwrap_or_else(|| "n/a".into());
-        (synced, model.fix_valid, model.satellites, disp_us, ppm, pps_age_ms)
+        (
+            synced,
+            model.fix_valid,
+            model.satellites,
+            disp_us,
+            ppm,
+            pps_age_ms,
+        )
     };
     let up_s = unsafe { esp_timer_get_time() } / 1_000_000;
 
@@ -68,9 +75,15 @@ fn health_txt(clock: &Arc<Mutex<ClockModel>>) -> Vec<(&'static str, String)> {
         ("ppm", ppm.to_string()),
         ("pps_age_ms", pps_age_ms),
         ("glitches", PPS_GLITCHES.load(Ordering::Relaxed).to_string()),
-        ("ntp_req", REQUESTS_SERVED.load(Ordering::Relaxed).to_string()),
+        (
+            "ntp_req",
+            REQUESTS_SERVED.load(Ordering::Relaxed).to_string(),
+        ),
         ("kod", KOD_SENT.load(Ordering::Relaxed).to_string()),
-        ("bad_date", IMPLAUSIBLE_DATE.load(Ordering::Relaxed).to_string()),
+        (
+            "bad_date",
+            IMPLAUSIBLE_DATE.load(Ordering::Relaxed).to_string(),
+        ),
         ("up_s", up_s.to_string()),
     ]
 }

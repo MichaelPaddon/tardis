@@ -199,6 +199,10 @@ mod tests {
         assert_eq!((r[0] >> 3) & 0b0000_0111, 4, "VN=4");
         assert_eq!(r[1], 0, "Stratum=0 signals KoD");
         assert_eq!(&r[12..16], b"RATE", "kiss code in RefID");
-        assert_eq!(&r[24..32], &originate, "client Transmit echoed as Originate");
+        assert_eq!(
+            &r[24..32],
+            &originate,
+            "client Transmit echoed as Originate"
+        );
     }
 }

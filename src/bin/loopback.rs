@@ -24,9 +24,7 @@ mod host {
     use std::thread;
     use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-    use tardis::clock_core::{
-        ClockModel, PPS_COUNTER, PPS_LATEST_US, REQUESTS_SERVED,
-    };
+    use tardis::clock_core::{ClockModel, PPS_COUNTER, PPS_LATEST_US, REQUESTS_SERVED};
     use tardis::nmea_parse::{parse_to_unix_time, NmeaTime};
     use tardis::ntp_wire::{build_ntp_reply, NtpReplyInputs, NTP_PACKET_LEN};
 

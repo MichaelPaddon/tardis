@@ -13,7 +13,9 @@ use esp_idf_svc::hal::cpu::Core;
 use esp_idf_svc::hal::task::thread::ThreadSpawnConfiguration;
 use esp_idf_svc::sys::esp_timer_get_time;
 use tardis::clock_core::ClockModel;
-use tardis::ntp_wire::{build_kod_reply, build_ntp_reply, NtpReplyInputs, KISS_RATE, NTP_PACKET_LEN};
+use tardis::ntp_wire::{
+    build_kod_reply, build_ntp_reply, NtpReplyInputs, KISS_RATE, NTP_PACKET_LEN,
+};
 use tardis::ratelimit::RateLimiter;
 
 use crate::clock::{self, KOD_SENT, REQUESTS_SERVED};

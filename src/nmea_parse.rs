@@ -32,7 +32,12 @@ pub struct NmeaUpdate {
 pub fn parse_sentence(sentence: &str) -> NmeaUpdate {
     let parsed = match parse_str(sentence) {
         Ok(p) => p,
-        Err(_) => return NmeaUpdate { time: NmeaTime::Ignored, satellites: None },
+        Err(_) => {
+            return NmeaUpdate {
+                time: NmeaTime::Ignored,
+                satellites: None,
+            }
+        }
     };
 
     match parsed {
@@ -40,25 +45,37 @@ pub fn parse_sentence(sentence: &str) -> NmeaUpdate {
             let time = if rmc.status_of_fix == RmcStatusOfFix::Invalid {
                 NmeaTime::Invalid
             } else {
-                match rmc.fix_date.and_then(|d| rmc.fix_time.map(|t| d.and_time(t))) {
+                match rmc
+                    .fix_date
+                    .and_then(|d| rmc.fix_time.map(|t| d.and_time(t)))
+                {
                     Some(dt) => NmeaTime::Valid(dt.and_utc().timestamp()),
                     None => NmeaTime::Ignored,
                 }
             };
-            NmeaUpdate { time, satellites: None }
+            NmeaUpdate {
+                time,
+                satellites: None,
+            }
         }
         ParseResult::ZDA(zda) => {
             let time = match zda.utc_date_time() {
                 Some(dt) => NmeaTime::Valid(dt.and_utc().timestamp()),
                 None => NmeaTime::Ignored,
             };
-            NmeaUpdate { time, satellites: None }
+            NmeaUpdate {
+                time,
+                satellites: None,
+            }
         }
         ParseResult::GGA(gga) => NmeaUpdate {
             time: NmeaTime::Ignored,
             satellites: gga.fix_satellites.map(|n| n.min(u8::MAX as u32) as u8),
         },
-        _ => NmeaUpdate { time: NmeaTime::Ignored, satellites: None },
+        _ => NmeaUpdate {
+            time: NmeaTime::Ignored,
+            satellites: None,
+        },
     }
 }
 
@@ -98,7 +115,10 @@ mod tests {
         let expected = format!("${}*{}\r\n", body, nmea_checksum(body));
         assert_eq!(cmd, expected);
         // Round-trip: the checksum we appended must validate.
-        assert_eq!(nmea_checksum(body), cmd[1..cmd.len() - 2].split('*').nth(1).unwrap());
+        assert_eq!(
+            nmea_checksum(body),
+            cmd[1..cmd.len() - 2].split('*').nth(1).unwrap()
+        );
     }
 
     #[test]

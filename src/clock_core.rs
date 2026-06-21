@@ -380,7 +380,6 @@ impl ClockModel {
         let ntp_secs = (self.pps_unix_seconds as u64).wrapping_add(NTP_UNIX_EPOCH_OFFSET);
         Some(ntp_secs << 32)
     }
-
 }
 
 #[cfg(test)]
@@ -499,7 +498,10 @@ mod tests {
     #[test]
     fn root_dispersion_unsynced_without_pairing() {
         let m = ClockModel::new();
-        assert_eq!(m.root_dispersion_short_at(1_000_000), UNSYNCED_DISPERSION_SHORT);
+        assert_eq!(
+            m.root_dispersion_short_at(1_000_000),
+            UNSYNCED_DISPERSION_SHORT
+        );
     }
 
     #[test]
@@ -515,7 +517,10 @@ mod tests {
         // Age 30s — still inside holdover, dispersion strictly above base.
         let d = m.root_dispersion_short_at(31_000_000);
         assert!(d > BASE_DISPERSION_SHORT, "dispersion should grow: {d:#x}");
-        assert!(d < UNSYNCED_DISPERSION_SHORT, "but stay below unsynced: {d:#x}");
+        assert!(
+            d < UNSYNCED_DISPERSION_SHORT,
+            "but stay below unsynced: {d:#x}"
+        );
     }
 
     #[test]
@@ -532,13 +537,19 @@ mod tests {
     fn pair_with_pps_rejects_edge_overrun_then_recovers() {
         let mut m = anchored(); // unix 1_700_000_000, counter 1, mono 1_000_000
         assert!(m.pair_with_pps(1_700_000_001, 2_050_000, 2, 2_000_000)); // clean second
-        // Spurious edge: +1 UTC second but the counter jumped +2. Reject (would
-        // mispair by 1s) — but the reference re-baselines and the time anchor
-        // stays put, so we are NOT wedged forever.
+                                                                          // Spurious edge: +1 UTC second but the counter jumped +2. Reject (would
+                                                                          // mispair by 1s) — but the reference re-baselines and the time anchor
+                                                                          // stays put, so we are NOT wedged forever.
         assert!(!m.pair_with_pps(1_700_000_002, 3_050_000, 4, 3_000_000));
         assert_eq!(m.pps_counter_paired, 4, "counter reference re-baselined");
-        assert_eq!(m.pps_unix_seconds, 1_700_000_002, "utc reference re-baselined");
-        assert_eq!(m.pps_monotonic_us, 2_000_000, "rejected pairing must not move the time anchor");
+        assert_eq!(
+            m.pps_unix_seconds, 1_700_000_002,
+            "utc reference re-baselined"
+        );
+        assert_eq!(
+            m.pps_monotonic_us, 2_000_000,
+            "rejected pairing must not move the time anchor"
+        );
         // Regression: the next clean second must re-anchor (previously stuck at
         // stratum 16 forever).
         assert!(m.pair_with_pps(1_700_000_003, 4_050_000, 5, 4_000_000));
@@ -562,8 +573,14 @@ mod tests {
 
     #[test]
     fn date_plausible_accepts_now_and_floor() {
-        assert!(date_plausible(FLOOR_2025, FLOOR_2025), "exactly at the floor is OK");
-        assert!(date_plausible(1_750_000_000, FLOOR_2025), "a date after the floor is OK");
+        assert!(
+            date_plausible(FLOOR_2025, FLOOR_2025),
+            "exactly at the floor is OK"
+        );
+        assert!(
+            date_plausible(1_750_000_000, FLOOR_2025),
+            "a date after the floor is OK"
+        );
     }
 
     #[test]
@@ -571,12 +588,18 @@ mod tests {
         // A GPS week rollover reports a date ~19.6 yr earlier — well below floor.
         let rolled_back = FLOOR_2025 - 19 * 365 * 86_400;
         assert!(!date_plausible(rolled_back, FLOOR_2025));
-        assert!(!date_plausible(FLOOR_2025 - 1, FLOOR_2025), "one second below floor rejected");
+        assert!(
+            !date_plausible(FLOOR_2025 - 1, FLOOR_2025),
+            "one second below floor rejected"
+        );
     }
 
     #[test]
     fn date_plausible_rejects_far_future() {
-        assert!(!date_plausible(FLOOR_2025 + DATE_SANITY_FUTURE_SECS + 1, FLOOR_2025));
+        assert!(!date_plausible(
+            FLOOR_2025 + DATE_SANITY_FUTURE_SECS + 1,
+            FLOOR_2025
+        ));
     }
 
     #[test]
@@ -590,8 +613,8 @@ mod tests {
     #[test]
     fn pair_with_pps_accepts_missed_edge() {
         let mut m = anchored(); // unix 1_700_000_000, counter 1, mono 1_000_000
-        // Clock advanced 2s but only 1 new edge was counted (a PPS ISR was
-        // missed). Fewer edges than seconds is harmless → accept.
+                                // Clock advanced 2s but only 1 new edge was counted (a PPS ISR was
+                                // missed). Fewer edges than seconds is harmless → accept.
         assert!(m.pair_with_pps(1_700_000_002, 3_050_000, 2, 3_000_000));
         assert_eq!(m.pps_unix_seconds, 1_700_000_002);
         assert_eq!(m.pps_counter_paired, 2);
@@ -698,7 +721,10 @@ mod tests {
 
         assert!(!fresh.freq_converged());
         assert!(d_conv > BASE_DISPERSION_SHORT, "still grows: {d_conv:#x}");
-        assert!(d_conv < d_fresh, "converged {d_conv:#x} < unconverged {d_fresh:#x}");
+        assert!(
+            d_conv < d_fresh,
+            "converged {d_conv:#x} < unconverged {d_fresh:#x}"
+        );
     }
 
     #[test]
@@ -720,7 +746,10 @@ mod tests {
         assert!(!pps_interval_plausible(899_999), "just under the floor");
         assert!(pps_interval_plausible(900_000), "exactly the floor accepts");
         assert!(pps_interval_plausible(1_000_000), "a normal 1 s edge");
-        assert!(pps_interval_plausible(2_000_000), "a missed edge (2 s) is fine");
+        assert!(
+            pps_interval_plausible(2_000_000),
+            "a missed edge (2 s) is fine"
+        );
     }
 
     #[test]

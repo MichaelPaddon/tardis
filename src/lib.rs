@@ -13,8 +13,8 @@
 
 pub mod clock_core;
 pub mod naming;
-pub mod ntp_wire;
 pub mod nmea_parse;
+pub mod ntp_wire;
 pub mod ratelimit;
 
 #[cfg(test)]

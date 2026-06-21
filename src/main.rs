@@ -143,9 +143,12 @@ fn device_name(nvs: Option<&esp_idf_svc::nvs::EspDefaultNvsPartition>) -> String
 
     let mut buf = [0u8; 64];
     let override_name = nvs.and_then(|p| {
-        EspNvs::new(p.clone(), "tardis", false)
-            .ok()
-            .and_then(|ns| ns.get_str("device_name", &mut buf).ok().flatten().map(str::to_string))
+        EspNvs::new(p.clone(), "tardis", false).ok().and_then(|ns| {
+            ns.get_str("device_name", &mut buf)
+                .ok()
+                .flatten()
+                .map(str::to_string)
+        })
     });
 
     tardis::naming::resolve_name(override_name.as_deref(), mac)
