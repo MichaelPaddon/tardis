@@ -10,7 +10,7 @@ use esp_idf_svc::hal::gpio::{Gpio36, OutputPin};
 use esp_idf_svc::hal::uart::{config, UartDriver, UART1};
 use esp_idf_svc::hal::units::Hertz;
 use esp_idf_svc::sys::esp_timer_get_time;
-use tardis::clock_core::ClockModel;
+use tardis::clock_core::{date_plausible, ClockModel};
 use tardis::nmea_parse::{nmea_command, parse_sentence, NmeaTime};
 
 use crate::clock;
@@ -26,6 +26,12 @@ const LINE_BUF_LEN: usize = 128;
 /// the burst past the window at 9600 baud. RMC carries time+date; GGA carries
 /// the satellite count.
 const PMTK_OUTPUT_RMC_GGA: &str = "PMTK314,0,1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0";
+
+/// Build-time unix epoch (from `build.rs`), used as the date floor for the GPS
+/// rollover guard. Falls back to 0 (guard disabled) if the env is somehow unset.
+fn build_floor() -> i64 {
+    env!("TARDIS_BUILD_EPOCH").parse().unwrap_or(0)
+}
 
 pub fn spawn(
     uart: UART1<'static>,
@@ -122,11 +128,28 @@ fn process_sentence(sentence: &str, recv_us: i64, clock_state: &Arc<Mutex<ClockM
 
     match update.time {
         NmeaTime::Valid(unix_seconds) => {
-            model.fix_valid = true;
-            // Liveness for the supervisor: the GPS is delivering valid UTC.
-            clock::VALID_RMC.fetch_add(1, Ordering::Relaxed);
-            if clock::pair(&mut model, unix_seconds, recv_us) {
-                clock::discipline_kernel(&mut model);
+            if !date_plausible(unix_seconds, build_floor()) {
+                // Fail-safe: the receiver reported a date earlier than this
+                // firmware was built (or absurdly far ahead) — almost certainly a
+                // GPS week-number rollover. Anchoring to it would serve time
+                // ~19.6 yr wrong, so drop it and let the unit go unsynchronized.
+                // Deliberately do NOT bump VALID_RMC: a permanently rolled-over
+                // receiver streams status-valid RMC forever, and counting it
+                // would make the supervisor reboot-loop on a fault a reboot can't
+                // fix. Frozen VALID_RMC → no reboot → clean stratum 16.
+                model.fix_valid = false;
+                clock::IMPLAUSIBLE_DATE.fetch_add(1, Ordering::Relaxed);
+                log::warn!(
+                    "GPS date {unix_seconds} implausible (< build floor {}) — receiver week rollover? ignoring",
+                    build_floor()
+                );
+            } else {
+                model.fix_valid = true;
+                // Liveness for the supervisor: the GPS is delivering valid UTC.
+                clock::VALID_RMC.fetch_add(1, Ordering::Relaxed);
+                if clock::pair(&mut model, unix_seconds, recv_us) {
+                    clock::discipline_kernel(&mut model);
+                }
             }
         }
         NmeaTime::Invalid => {

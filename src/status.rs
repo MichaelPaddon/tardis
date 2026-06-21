@@ -8,7 +8,9 @@ use std::time::Duration;
 
 use tardis::clock_core::ClockModel;
 
-use crate::clock::{self, KOD_SENT, PPS_COUNTER, PPS_GLITCHES, PPS_ISR_FIRED, REQUESTS_SERVED};
+use crate::clock::{
+    self, IMPLAUSIBLE_DATE, KOD_SENT, PPS_COUNTER, PPS_GLITCHES, PPS_ISR_FIRED, REQUESTS_SERVED,
+};
 
 pub fn spawn(clock_state: Arc<Mutex<ClockModel>>) -> anyhow::Result<()> {
     thread::Builder::new()
@@ -37,8 +39,9 @@ fn log_once(clock_state: &Arc<Mutex<ClockModel>>) {
     let glitches = PPS_GLITCHES.load(Ordering::Relaxed);
     let req = REQUESTS_SERVED.load(Ordering::Relaxed);
     let kod = KOD_SENT.load(Ordering::Relaxed);
+    let bad_date = IMPLAUSIBLE_DATE.load(Ordering::Relaxed);
     log::info!(
-        "status: sync={} fix={} sats={} pps_age={} disp={} us freq={}{} ppm pps_total={} pps_isr={} glitches={} ntp_req={} kod={}",
+        "status: sync={} fix={} sats={} pps_age={} disp={} us freq={}{} ppm pps_total={} pps_isr={} glitches={} ntp_req={} kod={} bad_date={}",
         synced,
         model.fix_valid,
         model.satellites,
@@ -50,6 +53,7 @@ fn log_once(clock_state: &Arc<Mutex<ClockModel>>) {
         pps_isr,
         glitches,
         req,
-        kod
+        kod,
+        bad_date
     );
 }

@@ -15,7 +15,7 @@ use esp_idf_svc::mdns::EspMdns;
 use esp_idf_svc::sys::esp_timer_get_time;
 use tardis::clock_core::ClockModel;
 
-use crate::clock::{self, KOD_SENT, PPS_GLITCHES, REQUESTS_SERVED};
+use crate::clock::{self, IMPLAUSIBLE_DATE, KOD_SENT, PPS_GLITCHES, REQUESTS_SERVED};
 
 const TXT_REFRESH: Duration = Duration::from_secs(30);
 
@@ -70,6 +70,7 @@ fn health_txt(clock: &Arc<Mutex<ClockModel>>) -> Vec<(&'static str, String)> {
         ("glitches", PPS_GLITCHES.load(Ordering::Relaxed).to_string()),
         ("ntp_req", REQUESTS_SERVED.load(Ordering::Relaxed).to_string()),
         ("kod", KOD_SENT.load(Ordering::Relaxed).to_string()),
+        ("bad_date", IMPLAUSIBLE_DATE.load(Ordering::Relaxed).to_string()),
         ("up_s", up_s.to_string()),
     ]
 }

@@ -39,6 +39,23 @@ pub fn pps_interval_plausible(interval_us: i64) -> bool {
     interval_us >= MIN_PPS_INTERVAL_US
 }
 
+/// Upper sanity headroom (~50 yr) above the build-date floor used by
+/// [`date_plausible`] — rejects a wild forward date as well as the backward
+/// rollover.
+pub const DATE_SANITY_FUTURE_SECS: i64 = 50 * 365 * 86_400;
+
+/// True if a GPS-provided UTC second is plausible for firmware built at
+/// `build_floor` (unix seconds). Firmware cannot run before it was built, so a
+/// date below the floor means the receiver's 10-bit GPS week number rolled over
+/// (reporting a date ~19.6 yr in the past); a date absurdly far in the future is
+/// likewise bogus. Rejecting these keeps the server from anchoring to a wrong
+/// year and serving catastrophically wrong time. `build_floor == 0` disables the
+/// guard (fail-open), so a missing build-epoch env never bricks synchronization.
+pub fn date_plausible(unix_seconds: i64, build_floor: i64) -> bool {
+    build_floor == 0
+        || (unix_seconds >= build_floor && unix_seconds <= build_floor + DATE_SANITY_FUTURE_SECS)
+}
+
 /// How long we keep serving stratum 1 after the last PPS pairing, coasting on
 /// the free-running `esp_timer` oscillator. A brief GPS outage (antenna knock,
 /// momentary loss of sky) is ridden out instead of immediately dropping the
@@ -111,6 +128,10 @@ pub static PPS_GLITCHES: AtomicU32 = AtomicU32::new(0);
 /// the pairing path is wedged and a reboot is warranted (whereas a *frozen*
 /// counter means genuine signal loss, which holdover handles — no reboot).
 pub static VALID_RMC: AtomicU32 = AtomicU32::new(0);
+
+/// GPS sentences dropped for an implausible date (receiver week-number rollover
+/// suspect — see [`date_plausible`]). Diagnostic counter, surfaced in status.
+pub static IMPLAUSIBLE_DATE: AtomicU32 = AtomicU32::new(0);
 
 #[derive(Debug, Clone)]
 pub struct ClockModel {
@@ -534,6 +555,36 @@ mod tests {
         // Must recover on the next clean second, not lock out.
         assert!(m.pair_with_pps(1_700_000_002, 4_050_000, 4, 4_000_000));
         assert_eq!(m.pps_counter_paired, 4);
+    }
+
+    // Build floor = 1 Jan 2025 UTC for the date-guard tests.
+    const FLOOR_2025: i64 = 1_735_689_600;
+
+    #[test]
+    fn date_plausible_accepts_now_and_floor() {
+        assert!(date_plausible(FLOOR_2025, FLOOR_2025), "exactly at the floor is OK");
+        assert!(date_plausible(1_750_000_000, FLOOR_2025), "a date after the floor is OK");
+    }
+
+    #[test]
+    fn date_plausible_rejects_rollover_into_past() {
+        // A GPS week rollover reports a date ~19.6 yr earlier — well below floor.
+        let rolled_back = FLOOR_2025 - 19 * 365 * 86_400;
+        assert!(!date_plausible(rolled_back, FLOOR_2025));
+        assert!(!date_plausible(FLOOR_2025 - 1, FLOOR_2025), "one second below floor rejected");
+    }
+
+    #[test]
+    fn date_plausible_rejects_far_future() {
+        assert!(!date_plausible(FLOOR_2025 + DATE_SANITY_FUTURE_SECS + 1, FLOOR_2025));
+    }
+
+    #[test]
+    fn date_plausible_fail_open_when_floor_zero() {
+        // Missing build-epoch env (floor 0) disables the guard — never bricks sync.
+        assert!(date_plausible(0, 0));
+        assert!(date_plausible(-1, 0));
+        assert!(date_plausible(i64::MAX, 0));
     }
 
     #[test]
