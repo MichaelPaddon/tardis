@@ -207,7 +207,7 @@ impl ClockModel {
             return false;
         }
         let gap = recv_monotonic_us.saturating_sub(pps_monotonic_us);
-        if gap < 0 || gap > MAX_PAIR_GAP_US {
+        if !(0..=MAX_PAIR_GAP_US).contains(&gap) {
             return false;
         }
 
@@ -334,7 +334,7 @@ impl ClockModel {
         let Some(age_us) = self.pps_age_at(now_us) else {
             return UNSYNCED_DISPERSION_SHORT;
         };
-        if age_us < 0 || age_us >= HOLDOVER_BUDGET_US {
+        if !(0..HOLDOVER_BUDGET_US).contains(&age_us) {
             return UNSYNCED_DISPERSION_SHORT;
         }
         // Accumulated oscillator error in microseconds, then µs → 16.16 short.
