@@ -21,8 +21,8 @@ GPS pulse-per-second (PPS) signal and serves time over Ethernet.
 - **Glitch rejection.** Spurious PPS edges (< 0.9 s apart) are dropped at the
   source.
 - **Dual-stack NTP** on `[::]:123` (IPv4 + IPv6).
-- **mDNS:** advertises `tardis-<mac>.local` and an `_ntp._udp` service for
-  discovery; the MAC suffix keeps multiple units unique on one network.
+- **mDNS:** advertises `<name>.local` and an `_ntp._udp` service for discovery;
+  the default `ntp-<mac>` name keeps multiple units unique on one network.
 - **Self-supervision:** a watchdog/heartbeat supervisor reboots on a thread hang;
   the reset reason is logged at boot.
 
@@ -35,10 +35,29 @@ cargo run            # build, flash, and open the serial monitor
 espflash monitor     # attach to a running device
 ```
 
-The device appears on the network as `tardis-<mac>.local`. Query it by name:
+By default the device appears on the network as `ntp-<mac>.local`. Query it by name:
 
 ```bash
-sntp -d tardis-<mac>.local
+sntp -d ntp-<mac>.local
+```
+
+### Device name
+
+The name defaults to `ntp-<mac>` (low three MAC octets, e.g. `ntp-4ef63f`). To
+pin an exact name, provision an NVS string in namespace `tardis`, key
+`device_name` — when set, it is used verbatim (no MAC suffix). Build an NVS image
+from a CSV and flash it to the `nvs` partition:
+
+```csv
+key,type,encoding,value
+tardis,namespace,,
+device_name,data,string,ntp-rack3
+```
+
+```bash
+python $IDF_PATH/components/nvs_flash/nvs_partition_generator/nvs_partition_gen.py \
+    generate name.csv name.bin 0x6000
+espflash write-bin <nvs-offset> name.bin
 ```
 
 ## Tests

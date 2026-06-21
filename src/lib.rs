@@ -12,6 +12,7 @@
 #![cfg_attr(not(target_os = "espidf"), allow(dead_code))]
 
 pub mod clock_core;
+pub mod naming;
 pub mod ntp_wire;
 pub mod nmea_parse;
 pub mod ratelimit;

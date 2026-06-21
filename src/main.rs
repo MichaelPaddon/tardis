@@ -29,6 +29,7 @@ fn main() -> anyhow::Result<()> {
 
     use esp_idf_svc::eventloop::EspSystemEventLoop;
     use esp_idf_svc::hal::peripherals::Peripherals;
+    use esp_idf_svc::nvs::EspDefaultNvsPartition;
     use tardis::clock_core::ClockModel;
 
     // Link runtime patches and wire the `log` crate to ESP's logger.
@@ -41,9 +42,12 @@ fn main() -> anyhow::Result<()> {
     let peripherals = Peripherals::take()?;
     let sysloop = EspSystemEventLoop::take()?;
 
-    // Per-device name from the Ethernet MAC, e.g. "tardis-4ef63f". Used for both
-    // the DHCP hostname and mDNS so multiple units never collide on one network.
-    let hostname = device_name();
+    // Device name: an explicit name provisioned in NVS (namespace "tardis", key
+    // "device_name") is used verbatim; otherwise auto-generate "ntp-<mac>" from
+    // the Ethernet MAC so units never collide on one network. NVS is read-only
+    // here and entirely optional — take() failing just means the auto name.
+    let nvs = EspDefaultNvsPartition::take().ok();
+    let hostname = device_name(nvs.as_ref());
     log::info!("Device name: {hostname}");
 
     // Bring up Ethernet + IPv4 (DHCP) + IPv6 (link-local + SLAAC + DHCPv6 stateless).
@@ -105,9 +109,6 @@ fn main() -> anyhow::Result<()> {
     }
 }
 
-/// Deterministic per-device name derived from the Ethernet MAC, e.g.
-/// `tardis-4ef63f`. Unique per board with no storage or configuration, so
-/// several units coexist on one network without DHCP/mDNS name collisions.
 /// Human-readable reason for the most recent reset. Useful for diagnosing
 /// reboots — notably the supervisor/Task-Watchdog ones (panic / task watchdog).
 #[cfg(target_os = "espidf")]
@@ -128,10 +129,24 @@ fn reset_reason_str() -> &'static str {
     }
 }
 
+/// Resolve the device name. A non-empty string provisioned in NVS (namespace
+/// `tardis`, key `device_name`) is used verbatim; otherwise auto-generate
+/// `ntp-<mac>` from the low three Ethernet-MAC octets. Every failure path
+/// (no partition, namespace absent, read error) degrades to the auto name.
 #[cfg(target_os = "espidf")]
-fn device_name() -> String {
+fn device_name(nvs: Option<&esp_idf_svc::nvs::EspDefaultNvsPartition>) -> String {
+    use esp_idf_svc::nvs::EspNvs;
     use esp_idf_svc::sys::{esp_mac_type_t_ESP_MAC_ETH, esp_read_mac};
+
     let mut mac = [0u8; 6];
     unsafe { esp_read_mac(mac.as_mut_ptr(), esp_mac_type_t_ESP_MAC_ETH) };
-    format!("tardis-{:02x}{:02x}{:02x}", mac[3], mac[4], mac[5])
+
+    let mut buf = [0u8; 64];
+    let override_name = nvs.and_then(|p| {
+        EspNvs::new(p.clone(), "tardis", false)
+            .ok()
+            .and_then(|ns| ns.get_str("device_name", &mut buf).ok().flatten().map(str::to_string))
+    });
+
+    tardis::naming::resolve_name(override_name.as_deref(), mac)
 }
